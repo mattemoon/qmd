@@ -708,22 +708,23 @@ export class LlamaCpp implements LLM {
     try {
       const context = await this.ensureEmbedContext();
 
-      // node-llama-cpp handles batching internally when we make parallel requests
-      const embeddings = await Promise.all(
-        texts.map(async (text) => {
-          try {
-            const embedding = await context.getEmbeddingFor(text);
-            this.touchActivity();  // Keep-alive during slow batches
-            return {
-              embedding: Array.from(embedding.vector),
-              model: this.embedModelUri,
-            };
-          } catch (err) {
-            console.error("Embedding error for text:", err);
-            return null;
-          }
-        })
-      );
+      // Process embeddings sequentially to avoid OOM from concurrent allocations.
+      // Promise.all on large batches causes node-llama-cpp to allocate many
+      // inference buffers simultaneously, which can exceed available memory.
+      const embeddings: (EmbeddingResult | null)[] = [];
+      for (const text of texts) {
+        try {
+          const embedding = await context.getEmbeddingFor(text);
+          this.touchActivity();  // Keep-alive during slow batches
+          embeddings.push({
+            embedding: Array.from(embedding.vector),
+            model: this.embedModelUri,
+          });
+        } catch (err) {
+          console.error("Embedding error for text:", err);
+          embeddings.push(null);
+        }
+      }
 
       return embeddings;
     } catch (error) {
