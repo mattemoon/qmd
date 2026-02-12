@@ -491,7 +491,10 @@ export class LlamaCpp implements LLM {
    */
   private async ensureLlama(): Promise<Llama> {
     if (!this.llama) {
-      this.llama = await getLlama({ logLevel: LlamaLogLevel.error });
+      // Support QMD_GPU env var to control GPU usage.
+      // Set QMD_GPU=false to disable Metal/CUDA (useful in VMs without GPU passthrough).
+      const gpuOption = process.env.QMD_GPU === "false" ? false : "auto";
+      this.llama = await getLlama({ logLevel: LlamaLogLevel.error, gpu: gpuOption as any });
     }
     return this.llama;
   }
